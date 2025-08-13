@@ -12,6 +12,8 @@ export default function LoginPage() {
   const router = useRouter();
 
   useEffect(() => {
+    // Redirect to dashboard only if user is already loaded and authenticated.
+    // This prevents a redirect loop after returning from Google sign-in.
     if (!loading && user) {
       router.push('/dashboard');
     }
@@ -24,9 +26,20 @@ export default function LoginPage() {
       console.error("Google Sign-In Error:", error);
     }
   };
-
-  if (loading || user) {
+  
+  // Show a loader while auth state is being determined.
+  if (loading) {
     return (
+        <div className="flex h-screen w-full items-center justify-center bg-background">
+            <Code2 className="h-8 w-8 animate-spin text-primary" />
+        </div>
+    );
+  }
+  
+  // Do not render the login page if the user is already authenticated
+  // to prevent a flash of the login screen before redirecting.
+  if (user) {
+     return (
         <div className="flex h-screen w-full items-center justify-center bg-background">
             <Code2 className="h-8 w-8 animate-spin text-primary" />
         </div>
