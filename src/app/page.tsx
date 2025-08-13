@@ -54,7 +54,6 @@ export default function CodeLoomPage() {
   const [collaborators, setCollaborators] = useState<Map<number, Collaborator>>(new Map());
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [loadingSuggestions, setLoadingSuggestions] = useState(false);
-  const [yjsReady, setYjsReady] = useState(false);
   const [editorReady, setEditorReady] = useState(false);
 
   const debounceTimeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -99,23 +98,20 @@ export default function CodeLoomPage() {
       return;
     }
 
-    let provider: WebrtcProvider | null = null;
-    let ydoc: Y.Doc | null = null;
-    let awareness: WebrtcProvider['awareness'] | null = null;
-    let binding: MonacoBinding | null = null;
-
-    const setupYjs = async () => {
+    const initYjs = async () => {
+      // Prevent re-initialization
+      if (providerRef.current) return;
+      
       const { WebrtcProvider } = await import("y-webrtc");
-      const { MonacoBinding } = await import("y-monaco");
 
-      ydoc = new Y.Doc();
+      const ydoc = new Y.Doc();
       ydocRef.current = ydoc;
 
-      provider = new WebrtcProvider("codeloom-room", ydoc, { signaling: ['wss://signaling.yjs.dev'] });
+      const provider = new WebrtcProvider("codeloom-room", ydoc, { signaling: ['wss://signaling.yjs.dev'] });
       providerRef.current = provider;
 
-      awareness = provider.awareness;
-
+      const awareness = provider.awareness;
+      
       const randomColor = userColors[Math.floor(Math.random() * userColors.length)];
       
       awareness.setLocalStateField("user", {
@@ -131,63 +127,58 @@ export default function CodeLoomPage() {
       
       awareness.on("change", handleAwarenessChange);
       handleAwarenessChange();
-      setYjsReady(true);
       
       if (editorRef.current && monacoRef.current) {
-        const ytext = ydoc.getText("monaco");
-        const model = editorRef.current.getModel();
-        
-        ytext.observe(event => {
-          const code = event.target.toString();
-          debouncedGetAiSuggestions(code, language);
-        });
-
-        if (model) {
-          binding = new MonacoBinding(ytext, model, new Set([editorRef.current]), awareness);
-          bindingRef.current = binding;
-          setEditorReady(true);
-        }
+        bindEditor(ydoc, provider.awareness);
       }
     };
 
-    if (!providerRef.current) {
-      setupYjs();
-    }
+    initYjs();
 
     return () => {
-      provider?.disconnect();
-      ydoc?.destroy();
-      binding?.destroy();
-      providerRef.current = null;
-      ydocRef.current = null;
-      bindingRef.current = null;
-
-      if (debounceTimeoutRef.current) {
-        clearTimeout(debounceTimeoutRef.current);
-      }
+        if (providerRef.current) {
+            providerRef.current.disconnect();
+            providerRef.current = null;
+        }
+        if (ydocRef.current) {
+            ydocRef.current.destroy();
+            ydocRef.current = null;
+        }
+        if(bindingRef.current){
+            bindingRef.current.destroy();
+            bindingRef.current = null;
+        }
     };
-  }, [user, loading, router, language, debouncedGetAiSuggestions]);
+  }, [user, loading, router]);
+
+
+  const bindEditor = async (ydoc: Y.Doc, awareness: WebrtcProvider['awareness']) => {
+    if (!editorRef.current) return;
+    const { MonacoBinding } = await import("y-monaco");
+    const ytext = ydoc.getText("monaco");
+    const model = editorRef.current.getModel();
+
+    ytext.observe(event => {
+      const code = event.target.toString();
+      debouncedGetAiSuggestions(code, language);
+    });
+
+    if (model) {
+      bindingRef.current = new MonacoBinding(ytext, model, new Set([editorRef.current]), awareness);
+      setEditorReady(true);
+    }
+  }
 
   function handleEditorDidMount(editor: editor.IStandaloneCodeEditor, monaco: Monaco) {
     editorRef.current = editor;
     monacoRef.current = monaco;
-
-    if (yjsReady && ydocRef.current && providerRef.current && !bindingRef.current) {
-      const { MonacoBinding } = require("y-monaco");
-      const ytext = ydocRef.current.getText("monaco");
-      const model = editor.getModel();
-
-      ytext.observe(event => {
-        const code = event.target.toString();
-        debouncedGetAiSuggestions(code, language);
-      });
-
-      if (model) {
-        bindingRef.current = new MonacoBinding(ytext, model, new Set([editor]), providerRef.current.awareness);
-        setEditorReady(true);
-      }
+    setEditorReady(true);
+    
+    if (ydocRef.current && providerRef.current && !bindingRef.current) {
+      bindEditor(ydocRef.current, providerRef.current.awareness);
     }
   }
+
 
   const insertSnippet = (snippet: string) => {
     if (!editorRef.current) return;
@@ -363,5 +354,3 @@ export default function CodeLoomPage() {
     </TooltipProvider>
   );
 }
-
-    
