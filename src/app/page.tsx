@@ -40,8 +40,7 @@ export default function CodeLoomPage() {
   const ydocRef = useRef<Y.Doc | null>(null);
   const providerRef = useRef<WebrtcProvider | null>(null);
   const bindingRef = useRef<MonacoBinding | null>(null);
-  const awarenessRef = useRef<any>(null);
-
+  
   const { toast } = useToast();
   const { user, loading } = useAuth();
   const router = useRouter();
@@ -92,13 +91,7 @@ export default function CodeLoomPage() {
           }
       }, 1500);
   }, [getAiSuggestions]);
-
-  const handleAwarenessChange = useCallback(() => {
-    if (awarenessRef.current) {
-      setCollaborators(new Map(awarenessRef.current.getStates()));
-    }
-  }, []);
-
+  
   useEffect(() => {
     if (loading) return;
     if (!user) {
@@ -106,18 +99,23 @@ export default function CodeLoomPage() {
       return;
     }
 
-    const setupYjs = async () => {
-      // Dynamically import client-side modules
-      const { WebrtcProvider } = await import("y-webrtc");
+    let provider: WebrtcProvider | null = null;
+    let ydoc: Y.Doc | null = null;
+    let awareness: WebrtcProvider['awareness'] | null = null;
+    let binding: MonacoBinding | null = null;
 
-      const ydoc = new Y.Doc();
-      const provider = new WebrtcProvider("codeloom-room", ydoc, { signaling: ['wss://signaling.yjs.dev'] });
-      const awareness = provider.awareness;
-      
+    const setupYjs = async () => {
+      const { WebrtcProvider } = await import("y-webrtc");
+      const { MonacoBinding } = await import("y-monaco");
+
+      ydoc = new Y.Doc();
       ydocRef.current = ydoc;
+
+      provider = new WebrtcProvider("codeloom-room", ydoc, { signaling: ['wss://signaling.yjs.dev'] });
       providerRef.current = provider;
-      awarenessRef.current = awareness;
-      
+
+      awareness = provider.awareness;
+
       const randomColor = userColors[Math.floor(Math.random() * userColors.length)];
       
       awareness.setLocalStateField("user", {
@@ -125,59 +123,71 @@ export default function CodeLoomPage() {
         color: randomColor,
       });
 
+      const handleAwarenessChange = () => {
+        if (awareness) {
+          setCollaborators(new Map(awareness.getStates()));
+        }
+      };
+      
       awareness.on("change", handleAwarenessChange);
-      handleAwarenessChange(); // Initial collaborator list
+      handleAwarenessChange();
       setYjsReady(true);
+      
+      if (editorRef.current && monacoRef.current) {
+        const ytext = ydoc.getText("monaco");
+        const model = editorRef.current.getModel();
+        
+        ytext.observe(event => {
+          const code = event.target.toString();
+          debouncedGetAiSuggestions(code, language);
+        });
+
+        if (model) {
+          binding = new MonacoBinding(ytext, model, new Set([editorRef.current]), awareness);
+          bindingRef.current = binding;
+          setEditorReady(true);
+        }
+      }
     };
 
-    setupYjs();
+    if (!providerRef.current) {
+      setupYjs();
+    }
 
     return () => {
-      providerRef.current?.destroy();
-      ydocRef.current?.destroy();
-      if(awarenessRef.current) {
-        awarenessRef.current.off("change", handleAwarenessChange);
+      provider?.disconnect();
+      ydoc?.destroy();
+      binding?.destroy();
+      providerRef.current = null;
+      ydocRef.current = null;
+      bindingRef.current = null;
+
+      if (debounceTimeoutRef.current) {
+        clearTimeout(debounceTimeoutRef.current);
       }
-      if (debounceTimeoutRef.current) clearTimeout(debounceTimeoutRef.current);
     };
-  }, [user, loading, router, handleAwarenessChange]);
-
-  const setupEditorBinding = useCallback(async (editor: editor.IStandaloneCodeEditor) => {
-    if (!yjsReady || !ydocRef.current || !awarenessRef.current || !editor) {
-      console.error("Yjs or editor not initialized");
-      return;
-    }
-    const { MonacoBinding } = await import("y-monaco");
-
-    const ytext = ydocRef.current.getText("monaco");
-    ytext.observe(event => {
-      const code = event.target.toString();
-      debouncedGetAiSuggestions(code, language);
-    });
-
-    const model = editor.getModel();
-    if (model) {
-      bindingRef.current = new MonacoBinding(ytext, model, new Set([editor]), awarenessRef.current);
-      setEditorReady(true);
-    } else {
-      console.error("Editor model not found!");
-    }
-  }, [language, debouncedGetAiSuggestions, yjsReady]);
-
+  }, [user, loading, router, language, debouncedGetAiSuggestions]);
 
   function handleEditorDidMount(editor: editor.IStandaloneCodeEditor, monaco: Monaco) {
     editorRef.current = editor;
     monacoRef.current = monaco;
-    if (yjsReady) {
-        setupEditorBinding(editor);
+
+    if (yjsReady && ydocRef.current && providerRef.current && !bindingRef.current) {
+      const { MonacoBinding } = require("y-monaco");
+      const ytext = ydocRef.current.getText("monaco");
+      const model = editor.getModel();
+
+      ytext.observe(event => {
+        const code = event.target.toString();
+        debouncedGetAiSuggestions(code, language);
+      });
+
+      if (model) {
+        bindingRef.current = new MonacoBinding(ytext, model, new Set([editor]), providerRef.current.awareness);
+        setEditorReady(true);
+      }
     }
   }
-
-  useEffect(() => {
-    if (yjsReady && editorRef.current) {
-      setupEditorBinding(editorRef.current);
-    }
-  }, [yjsReady, setupEditorBinding]);
 
   const insertSnippet = (snippet: string) => {
     if (!editorRef.current) return;
@@ -231,17 +241,17 @@ export default function CodeLoomPage() {
           </div>
           <div className="flex items-center gap-4">
             <div className="flex -space-x-2">
-              {[...collaborators.entries()].map(([id, { user }]) => (
+              {[...collaborators.entries()].map(([id, { user: collaboratorUser }]) => (
                 <Tooltip key={id}>
                   <TooltipTrigger asChild>
-                    <Avatar className="border-2" style={{ borderColor: user.color }}>
-                      <AvatarFallback style={{ backgroundColor: user.color, color: 'white' }}>
-                        {user.name.charAt(0).toUpperCase()}
+                    <Avatar className="border-2" style={{ borderColor: collaboratorUser.color }}>
+                      <AvatarFallback style={{ backgroundColor: collaboratorUser.color, color: 'white' }}>
+                        {collaboratorUser.name.charAt(0).toUpperCase()}
                       </AvatarFallback>
                     </Avatar>
                   </TooltipTrigger>
                   <TooltipContent>
-                    <p>{user.name}</p>
+                    <p>{collaboratorUser.name}</p>
                   </TooltipContent>
                 </Tooltip>
               ))}
@@ -353,3 +363,5 @@ export default function CodeLoomPage() {
     </TooltipProvider>
   );
 }
+
+    
