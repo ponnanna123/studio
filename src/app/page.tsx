@@ -11,6 +11,8 @@ import type { editor } from "monaco-editor";
 
 import { suggestCodeSnippets } from "@/ai/flows/suggest-code-snippets";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/context/auth-context";
+import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card";
@@ -24,13 +26,13 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Loader2, Settings, Code2, Copy, Bot } from "lucide-react";
+import { UserNav } from "@/components/user-nav";
 
 type EditorOptions = editor.IStandaloneEditorConstructionOptions;
 type Collaborator = { id: number; user: { name: string; color: string; } };
 
 const LANGUAGES = ["typescript", "javascript", "python", "css", "html", "json"];
 const userColors = [ "#4285F4", "#FF7043", "#34A853", "#FBBC05", "#EA4335", "#9C27B0", "#00BCD4", "#8BC34A"];
-const userNames = [ "Pioneer", "Voyager", "Explorer", "Curiosity", "Spirit", "Opportunity", "Perseverance", "Ingenuity" ];
 
 export default function CodeLoomPage() {
   const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
@@ -41,6 +43,8 @@ export default function CodeLoomPage() {
   const awarenessRef = useRef<any>(null);
 
   const { toast } = useToast();
+  const { user, loading } = useAuth();
+  const router = useRouter();
 
   const [language, setLanguage] = useState("typescript");
   const [theme, setTheme] = useState("vs-dark");
@@ -95,6 +99,12 @@ export default function CodeLoomPage() {
   }, []);
 
   useEffect(() => {
+    if (loading) return;
+    if (!user) {
+      router.push('/login');
+      return;
+    }
+
     const setupYjs = async () => {
       // Dynamically import client-side modules
       const { WebrtcProvider } = await import("y-webrtc");
@@ -107,11 +117,10 @@ export default function CodeLoomPage() {
       providerRef.current = provider;
       awarenessRef.current = awareness;
       
-      const randomName = userNames[Math.floor(Math.random() * userNames.length)];
       const randomColor = userColors[Math.floor(Math.random() * userColors.length)];
       
       awareness.setLocalStateField("user", {
-        name: randomName,
+        name: user.displayName || 'Anonymous',
         color: randomColor,
       });
 
@@ -129,7 +138,7 @@ export default function CodeLoomPage() {
       }
       if (debounceTimeoutRef.current) clearTimeout(debounceTimeoutRef.current);
     };
-  }, [handleAwarenessChange]);
+  }, [user, loading, router, handleAwarenessChange]);
 
   const setupEditorBinding = useCallback(async (editor: editor.IStandaloneCodeEditor) => {
     if (!ydocRef.current || !awarenessRef.current || !editor) {
@@ -181,6 +190,14 @@ export default function CodeLoomPage() {
     automaticLayout: true,
   };
 
+  if (loading || !user) {
+    return (
+      <div className="flex h-screen w-full items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      </div>
+    );
+  }
+
   return (
     <TooltipProvider>
       <div className="flex flex-col h-screen bg-background text-foreground font-body">
@@ -209,7 +226,7 @@ export default function CodeLoomPage() {
                   <TooltipTrigger asChild>
                     <Avatar className="border-2" style={{ borderColor: user.color }}>
                       <AvatarFallback style={{ backgroundColor: user.color, color: 'white' }}>
-                        {user.name.charAt(0)}
+                        {user.name.charAt(0).toUpperCase()}
                       </AvatarFallback>
                     </Avatar>
                   </TooltipTrigger>
@@ -219,6 +236,7 @@ export default function CodeLoomPage() {
                 </Tooltip>
               ))}
             </div>
+            <UserNav />
             <Sheet>
               <SheetTrigger asChild>
                 <Button variant="ghost" size="icon">
