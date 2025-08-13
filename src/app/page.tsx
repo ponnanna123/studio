@@ -132,8 +132,8 @@ export default function CodeLoomPage() {
   }, [handleAwarenessChange]);
 
   const setupEditorBinding = useCallback(async (editor: editor.IStandaloneCodeEditor) => {
-    if (!ydocRef.current || !awarenessRef.current) {
-      console.error("Yjs not initialized");
+    if (!ydocRef.current || !awarenessRef.current || !editor) {
+      console.error("Yjs or editor not initialized");
       return;
     }
     const { MonacoBinding } = await import("y-monaco");
@@ -146,7 +146,7 @@ export default function CodeLoomPage() {
 
     const model = editor.getModel();
     if (model) {
-      bindingRef.current = new MonacoBinding(ytext, model, awarenessRef.current);
+      bindingRef.current = new MonacoBinding(ytext, model, new Set([editor]), awarenessRef.current);
       setEditorReady(true);
     } else {
       console.error("Editor model not found!");
