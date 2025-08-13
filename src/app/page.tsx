@@ -204,7 +204,7 @@ export default function CodeLoomPage() {
           </div>
           <div className="flex items-center gap-4">
             <div className="flex -space-x-2">
-              {[...collaborators.values()].map(({ id, user }) => (
+              {[...collaborators.entries()].map(([id, { user }]) => (
                 <Tooltip key={id}>
                   <TooltipTrigger asChild>
                     <Avatar className="border-2" style={{ borderColor: user.color }}>
@@ -325,5 +325,3 @@ export default function CodeLoomPage() {
     </TooltipProvider>
   );
 }
-
-    
