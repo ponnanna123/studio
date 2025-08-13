@@ -55,6 +55,7 @@ export default function CodeLoomPage() {
   const [collaborators, setCollaborators] = useState<Map<number, Collaborator>>(new Map());
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [loadingSuggestions, setLoadingSuggestions] = useState(false);
+  const [yjsReady, setYjsReady] = useState(false);
   const [editorReady, setEditorReady] = useState(false);
 
   const debounceTimeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -126,6 +127,7 @@ export default function CodeLoomPage() {
 
       awareness.on("change", handleAwarenessChange);
       handleAwarenessChange(); // Initial collaborator list
+      setYjsReady(true);
     };
 
     setupYjs();
@@ -141,7 +143,7 @@ export default function CodeLoomPage() {
   }, [user, loading, router, handleAwarenessChange]);
 
   const setupEditorBinding = useCallback(async (editor: editor.IStandaloneCodeEditor) => {
-    if (!ydocRef.current || !awarenessRef.current || !editor) {
+    if (!yjsReady || !ydocRef.current || !awarenessRef.current || !editor) {
       console.error("Yjs or editor not initialized");
       return;
     }
@@ -160,14 +162,22 @@ export default function CodeLoomPage() {
     } else {
       console.error("Editor model not found!");
     }
-  }, [language, debouncedGetAiSuggestions]);
+  }, [language, debouncedGetAiSuggestions, yjsReady]);
 
 
   function handleEditorDidMount(editor: editor.IStandaloneCodeEditor, monaco: Monaco) {
     editorRef.current = editor;
     monacoRef.current = monaco;
-    setupEditorBinding(editor);
+    if (yjsReady) {
+        setupEditorBinding(editor);
+    }
   }
+
+  useEffect(() => {
+    if (yjsReady && editorRef.current) {
+      setupEditorBinding(editorRef.current);
+    }
+  }, [yjsReady, setupEditorBinding]);
 
   const insertSnippet = (snippet: string) => {
     if (!editorRef.current) return;
