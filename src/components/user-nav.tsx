@@ -12,6 +12,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { getInitials } from "@/lib/utils";
 
 export function UserNav() {
   const { user, signOut } = useAuth();
@@ -19,16 +20,6 @@ export function UserNav() {
   if (!user) {
     return null;
   }
-
-  const getInitials = (name: string | null | undefined) => {
-    if (!name) return "";
-    const names = name.split(' ');
-    if (names.length > 1) {
-      return `${names[0][0]}${names[names.length - 1][0]}`.toUpperCase();
-    }
-    return name[0].toUpperCase();
-  };
-
 
   return (
     <DropdownMenu>
